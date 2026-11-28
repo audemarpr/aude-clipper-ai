@@ -1,0 +1,34 @@
+name: Publish Aude Clipper update
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['release-source/**']
+permissions:
+  contents: write
+concurrency:
+  group: aude-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate and package
+        run: |
+          cd release-source
+          python -m py_compile app.py
+          python -c 'import re; from pathlib import Path; assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", Path("version.txt").read_text().strip())'
+          zip -j ../aude-clipper-update.zip app.py README.txt version.txt
+          cd ..
+          sha256sum aude-clipper-update.zip | cut -d ' ' -f1 > aude-clipper-update.sha256
+      - name: Publish new version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(cat release-source/version.txt | tr -d '\r\n')"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Version already published; increment version.txt for a new release."
+            exit 0
+          fi
+          gh release create "$tag" aude-clipper-update.zip aude-clipper-update.sha256 --target "$GITHUB_SHA" --title "Aude Clipper AI $tag" --notes "Automated Windows update." --latest
